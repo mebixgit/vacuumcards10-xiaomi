@@ -4,22 +4,43 @@
       "user": {
         "title": "Xiaomi Robot Vacuum S10+",
         "description": "Choose the Xiaomi server region your Mi Home app uses (Mi Home → Profile → Settings → Region). Europe is `de`.",
-        "data": { "country": "Server region" }
+        "data": {
+          "country": "Server region"
+        }
       },
       "browser_login": {
         "title": "Sign in with Google on Xiaomi's page",
-        "description": "1. Open the **[Xiaomi sign-in page]({login_url})** in this browser and choose **Sign in with Google** (or any method you use in Mi Home). Finish the sign-in; you can close the page afterwards.\n2. In the same browser, open **[this session link]({session_url})**. It shows a short text starting with `&&&START&&&`.\n3. Copy all of that text and paste it below. The link is single-use: if sign-in fails, open it again and paste the new text.\n\nYour Google password never reaches Home Assistant. {detail}",
-        "data": { "session_json": "Text from the session link" }
+        "description": "1. Open the **[Xiaomi sign-in page]({login_url})** in this browser and choose **Sign in with Google**. Finish the sign-in.\n2. In the same browser, open **[this session link]({session_url})**. It shows text starting with `&&&START&&&`.\n3. Copy all of it, paste it below and submit **within a minute**. The text works only once.\n\nIf this keeps failing, go back and use the QR code instead.",
+        "data": {
+          "session_json": "Text from the session link"
+        }
       },
       "device": {
         "title": "Choose your vacuum",
         "description": "Devices marked ✓ are known to work. The S10+ shows up as `dreame.vacuum.r2211o`.",
-        "data": { "did": "Vacuum" }
+        "data": {
+          "did": "Vacuum"
+        }
+      },
+      "login_method": {
+        "title": "How do you want to sign in?",
+        "description": "If your Xiaomi account uses **Sign in with Google**, choose the QR code: you approve it in the Mi Home app on your phone, where you are already signed in.",
+        "menu_options": {
+          "qr_login": "QR code in the Mi Home app (recommended)",
+          "browser_login": "Xiaomi sign-in page in this browser (paste a session text)"
+        }
+      },
+      "qr_login": {
+        "title": "Scan with the Mi Home app",
+        "description": "1. Open the **Mi Home** app on your phone (signed in with your Google account).\n2. Tap **+** (top right) → **Scan**, scan this code, and confirm the sign-in in the app.\n3. Then press **Submit** below.\n\n![QR code]({qr_image})\n\nOn your phone already? Open [this sign-in link]({login_url}) instead.\n\n{detail}"
       }
     },
     "error": {
-      "invalid_session": "Xiaomi did not accept the pasted session. Make sure you finished signing in, then open the session link again and paste the new text.",
-      "cannot_connect": "Could not reach the Xiaomi cloud."
+      "invalid_session": "Xiaomi did not accept the sign-in: {detail}",
+      "cannot_connect": "Could not reach the Xiaomi cloud: {detail}",
+      "device_list_failed": "Signed in, but the device list could not be loaded: {detail}",
+      "qr_not_confirmed": "The sign-in has not been confirmed in the Mi Home app yet. Scan the code, confirm it in the app, then press Submit again.",
+      "qr_expired": "The QR code expired. Scan the new code below."
     },
     "abort": {
       "no_devices": "No vacuum was found in this Xiaomi account for the selected region. Try another region.",
@@ -32,7 +53,9 @@
       "init": {
         "title": "Advanced map options",
         "description": "Only needed if the log says the map file is encrypted.",
-        "data": { "map_aes_iv": "Map AES IV" }
+        "data": {
+          "map_aes_iv": "Map AES IV"
+        }
       }
     }
   },
@@ -41,20 +64,44 @@
       "name": "Clean rooms",
       "description": "Clean the given rooms (segment ids from the map).",
       "fields": {
-        "rooms": { "name": "Rooms", "description": "List of room ids." },
-        "repeats": { "name": "Passes", "description": "How many times to clean each room." },
-        "suction": { "name": "Suction", "description": "0 quiet, 1 standard, 2 strong, 3 turbo. Defaults to the current level." },
-        "water": { "name": "Water", "description": "1 low, 2 medium, 3 high. Defaults to the current level." }
+        "rooms": {
+          "name": "Rooms",
+          "description": "List of room ids."
+        },
+        "repeats": {
+          "name": "Passes",
+          "description": "How many times to clean each room."
+        },
+        "suction": {
+          "name": "Suction",
+          "description": "0 quiet, 1 standard, 2 strong, 3 turbo. Defaults to the current level."
+        },
+        "water": {
+          "name": "Water",
+          "description": "1 low, 2 medium, 3 high. Defaults to the current level."
+        }
       }
     },
     "clean_zone": {
       "name": "Clean zone",
       "description": "Clean one or more rectangles given in robot coordinates (mm).",
       "fields": {
-        "zones": { "name": "Zones", "description": "List of [x1, y1, x2, y2] rectangles." },
-        "repeats": { "name": "Passes", "description": "How many times to clean each zone." },
-        "suction": { "name": "Suction", "description": "0 quiet, 1 standard, 2 strong, 3 turbo." },
-        "water": { "name": "Water", "description": "1 low, 2 medium, 3 high." }
+        "zones": {
+          "name": "Zones",
+          "description": "List of [x1, y1, x2, y2] rectangles."
+        },
+        "repeats": {
+          "name": "Passes",
+          "description": "How many times to clean each zone."
+        },
+        "suction": {
+          "name": "Suction",
+          "description": "0 quiet, 1 standard, 2 strong, 3 turbo."
+        },
+        "water": {
+          "name": "Water",
+          "description": "1 low, 2 medium, 3 high."
+        }
       }
     },
     "refresh_map": {
@@ -63,31 +110,73 @@
     }
   },
   "entity": {
-    "image": { "map": { "name": "Map" } },
+    "image": {
+      "map": {
+        "name": "Map"
+      }
+    },
     "sensor": {
-      "robot_state": { "name": "Robot state" },
-      "error": { "name": "Error" },
-      "cleaning_time": { "name": "Cleaning time" },
-      "cleaned_area": { "name": "Cleaned area" },
-      "main_brush_left": { "name": "Main brush left" },
-      "main_brush_hours": { "name": "Main brush time left" },
-      "side_brush_left": { "name": "Side brush left" },
-      "side_brush_hours": { "name": "Side brush time left" },
-      "filter_left": { "name": "Filter left" },
-      "filter_hours": { "name": "Filter time left" }
+      "robot_state": {
+        "name": "Robot state"
+      },
+      "error": {
+        "name": "Error"
+      },
+      "cleaning_time": {
+        "name": "Cleaning time"
+      },
+      "cleaned_area": {
+        "name": "Cleaned area"
+      },
+      "main_brush_left": {
+        "name": "Main brush left"
+      },
+      "main_brush_hours": {
+        "name": "Main brush time left"
+      },
+      "side_brush_left": {
+        "name": "Side brush left"
+      },
+      "side_brush_hours": {
+        "name": "Side brush time left"
+      },
+      "filter_left": {
+        "name": "Filter left"
+      },
+      "filter_hours": {
+        "name": "Filter time left"
+      }
     },
     "select": {
-      "suction_level": { "name": "Suction level" },
-      "water_volume": { "name": "Water volume" },
-      "cleaning_mode": { "name": "Cleaning mode" }
+      "suction_level": {
+        "name": "Suction level"
+      },
+      "water_volume": {
+        "name": "Water volume"
+      },
+      "cleaning_mode": {
+        "name": "Cleaning mode"
+      }
     },
     "button": {
-      "locate": { "name": "Locate" },
-      "auto_empty": { "name": "Empty dust bin" },
-      "reset_main_brush": { "name": "Reset main brush" },
-      "reset_side_brush": { "name": "Reset side brush" },
-      "reset_filter": { "name": "Reset filter" },
-      "refresh_map": { "name": "Refresh map" }
+      "locate": {
+        "name": "Locate"
+      },
+      "auto_empty": {
+        "name": "Empty dust bin"
+      },
+      "reset_main_brush": {
+        "name": "Reset main brush"
+      },
+      "reset_side_brush": {
+        "name": "Reset side brush"
+      },
+      "reset_filter": {
+        "name": "Reset filter"
+      },
+      "refresh_map": {
+        "name": "Refresh map"
+      }
     }
   }
 }

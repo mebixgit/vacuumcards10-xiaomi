@@ -28,9 +28,9 @@ from .const import ACCOUNT_BASE, LOGIN_SID
 
 _LOGGER = logging.getLogger(__name__)
 
-USER_AGENT = (
-    "Android-7.1.1-1.0.0-ONEPLUS A3010-136-{agent_id} APP/xiaomi.smarthome APPV/62830"
-)
+USER_AGENT = "{agent_id} APP/com.xiaomi.mihome APPV/10.5.201"
+QR_LOGIN_URL = f"{ACCOUNT_BASE}/longPolling/loginUrl"
+STS_CALLBACK = "https://sts.api.io.mi.com/sts"
 JSON_PREFIX = "&&&START&&&"
 
 
@@ -160,7 +160,11 @@ class XiaomiCloud:
         self._http = http
         self.session = session
         self.country = country
-        self._agent_id = "".join(random.choice("ABCDEF") for _ in range(13))
+        self._agent_id = (
+            "".join(random.choice(string.ascii_lowercase) for _ in range(18))
+            + "-"
+            + "".join(random.choice("ABCDE") for _ in range(13))
+        )
         self._timeout = aiohttp.ClientTimeout(total=20)
 
     # -- auth ---------------------------------------------------------------
@@ -204,17 +208,29 @@ class XiaomiCloud:
         ssecurity = data["ssecurity"]
         location = data.get("location")
         if not location:
-            raise XiaomiAuthError("Session JSON has no 'location'")
+            raise XiaomiAuthError("Xiaomi's reply has no 'location' link")
+
+        # Xiaomi's location link normally works as-is (as in Xiaomi Cloud Tokens
+        # Extractor). Only if that yields no token, retry with a clientSign.
+        candidates = [location]
         nonce = data.get("nonce")
         if nonce is not None and "clientSign=" not in location:
             sep = "&" if "?" in location else "?"
-            location = f"{location}{sep}clientSign={quote(client_sign(nonce, ssecurity))}"
-
-        service_token = await self._async_follow_for_service_token(location)
+            candidates.append(
+                f"{location}{sep}clientSign={quote(client_sign(nonce, ssecurity))}"
+            )
+        service_token = None
+        statuses: list[int] = []
+        for url in candidates:
+            service_token = await self._async_follow_for_service_token(url, statuses)
+            if service_token:
+                break
         if not service_token:
             raise XiaomiAuthError(
-                "Xiaomi did not issue a serviceToken. The session link is single "
-                "use and expires quickly: open it again and paste the new JSON."
+                "Xiaomi did not issue a serviceToken (HTTP "
+                f"{', '.join(map(str, statuses)) or 'no response'}). The session link "
+                "works only once and expires within minutes: open it again and paste "
+                "the new text right away, or use QR code sign-in."
             )
         self.session.ssecurity = ssecurity
         self.session.service_token = service_token
@@ -223,14 +239,20 @@ class XiaomiCloud:
         if data.get("passToken"):
             self.session.pass_token = data["passToken"]
 
-    async def _async_follow_for_service_token(self, url: str) -> str | None:
+    async def _async_follow_for_service_token(
+        self, url: str, statuses: list[int] | None = None
+    ) -> str | None:
+        headers = self._headers({})
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
         for _ in range(6):
             async with self._http.get(
                 url,
-                headers=self._headers({}),
+                headers=headers,
                 allow_redirects=False,
                 timeout=self._timeout,
             ) as resp:
+                if statuses is not None:
+                    statuses.append(resp.status)
                 morsel = resp.cookies.get("serviceToken")
                 if morsel is not None and morsel.value:
                     return morsel.value
@@ -244,6 +266,71 @@ class XiaomiCloud:
                     continue
                 return None
         return None
+
+    # -- QR code sign-in (works for Google / Apple / Facebook accounts) ------
+    async def async_start_qr_login(self) -> dict[str, Any]:
+        """Ask Xiaomi for a sign-in QR code. Returns qr, loginUrl, lp, timeout."""
+        params = {
+            "_qrsize": "480",
+            "qs": "%3Fsid%3Dxiaomiio%26_json%3Dtrue",
+            "callback": STS_CALLBACK,
+            "_hasLogo": "false",
+            "sid": LOGIN_SID,
+            "serviceParam": "",
+            "_locale": "en_GB",
+            "_dc": str(int(time.time() * 1000)),
+        }
+        try:
+            async with self._http.get(
+                QR_LOGIN_URL, params=params, headers=self._headers({}), timeout=self._timeout
+            ) as resp:
+                text = await resp.text()
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise XiaomiCloudError(f"Could not reach account.xiaomi.com: {err}") from err
+        data = parse_session_json(text)
+        if not data.get("qr") or not data.get("lp"):
+            raise XiaomiCloudError(
+                f"Xiaomi did not return a QR code (code={data.get('code')}, "
+                f"desc={data.get('desc')!r})"
+            )
+        return data
+
+    async def async_fetch_bytes(self, url: str) -> bytes:
+        async with self._http.get(url, headers=self._headers({}), timeout=self._timeout) as resp:
+            if resp.status != 200:
+                raise XiaomiCloudError(f"Download failed: HTTP {resp.status}")
+            return await resp.read()
+
+    async def async_poll_qr_login(self, lp_url: str, wait: float = 20) -> bool:
+        """Wait up to ``wait`` seconds for the QR code to be confirmed.
+
+        Returns True once signed in, False if nothing happened yet.
+        """
+        try:
+            async with self._http.get(
+                lp_url, headers=self._headers({}),
+                timeout=aiohttp.ClientTimeout(total=wait),
+            ) as resp:
+                status = resp.status
+                text = await resp.text()
+        except TimeoutError:
+            return False
+        except aiohttp.ClientError as err:
+            _LOGGER.debug("QR long poll error: %s", err)
+            return False
+        if status != 200:
+            _LOGGER.debug("QR long poll returned HTTP %s", status)
+            return False
+        data = parse_session_json(text)
+        if not data.get("ssecurity"):
+            code = data.get("code")
+            if code not in (None, 0, "0"):
+                raise XiaomiAuthError(
+                    f"QR code sign-in failed or expired (code={code}, desc={data.get('desc')!r})"
+                )
+            return False
+        await self._async_finish_login(data)
+        return True
 
     # -- API ----------------------------------------------------------------
     @property
@@ -284,9 +371,9 @@ class XiaomiCloud:
                 "yetAnotherServiceToken": self.session.service_token,
                 "serviceToken": self.session.service_token,
                 "locale": "en_GB",
-                "timezone": "GMT+01:00",
-                "is_daylight": "0",
-                "dst_offset": "0",
+                "timezone": "GMT+02:00",
+                "is_daylight": "1",
+                "dst_offset": "3600000",
                 "channel": "MI_APP_STORE",
             }
         )
@@ -298,8 +385,9 @@ class XiaomiCloud:
             }
         )
         try:
+            # Parameters go in the query string, like the Mi Home app does.
             async with self._http.post(
-                url, data=params, headers=headers, timeout=self._timeout
+                url, params=params, headers=headers, timeout=self._timeout
             ) as resp:
                 status = resp.status
                 body = await resp.text()
@@ -335,12 +423,35 @@ class XiaomiCloud:
 
     # -- device helpers -------------------------------------------------------
     async def async_get_devices(self) -> list[dict[str, Any]]:
-        result = await self.async_request(
-            "/home/device_list",
-            {"getVirtualModel": True, "getHuamiDevices": 1, "get_split_device": False,
-             "support_smart_home": True},
-        )
-        return list((result or {}).get("list") or [])
+        """All devices in the account (homes API, falling back to the old list)."""
+        devices: dict[str, dict[str, Any]] = {}
+        try:
+            homes = await self.async_request(
+                "/v2/homeroom/gethome",
+                {"fg": True, "fetch_share": True, "fetch_share_dev": True,
+                 "limit": 300, "app_ver": 7},
+            )
+            for home in (homes or {}).get("homelist") or []:
+                result = await self.async_request(
+                    "/v2/home/home_device_list",
+                    {"home_owner": home.get("uid"), "home_id": int(home["id"]),
+                     "limit": 200, "get_split_device": True, "support_smart_home": True},
+                )
+                for dev in (result or {}).get("device_info") or []:
+                    devices[str(dev.get("did"))] = dev
+        except XiaomiAuthError:
+            raise
+        except (XiaomiCloudError, KeyError, ValueError, TypeError) as err:
+            _LOGGER.debug("Homes API failed (%s); using the old device list", err)
+        if not devices:
+            result = await self.async_request(
+                "/home/device_list",
+                {"getVirtualModel": True, "getHuamiDevices": 1,
+                 "get_split_device": False, "support_smart_home": True},
+            )
+            for dev in (result or {}).get("list") or []:
+                devices[str(dev.get("did"))] = dev
+        return list(devices.values())
 
     async def async_get_props(self, did: str, props: list[tuple[int, int]]) -> dict[tuple[int, int], Any]:
         result = await self.async_request(

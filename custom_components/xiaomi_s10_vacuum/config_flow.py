@@ -1,7 +1,9 @@
 """Config flow: sign in on Xiaomi's page (Google supported), pick the vacuum."""
 from __future__ import annotations
 
+import base64
 import logging
+import time
 from collections.abc import Mapping
 from typing import Any
 
@@ -80,17 +82,28 @@ class S10ConfigFlow(ConfigFlow, domain=DOMAIN):
         self._country = DEFAULT_COUNTRY
         self._cloud: XiaomiCloud | None = None
         self._devices: list[dict[str, Any]] = []
+        self._qr: dict[str, Any] | None = None
+        self._qr_cloud: XiaomiCloud | None = None
+        self._qr_image: str = ""
+        self._qr_started: float = 0
 
     @staticmethod
     @callback
     def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
         return S10OptionsFlow()
 
+    def _new_cloud(self) -> XiaomiCloud:
+        session = XiaomiSession()
+        if self.source == "reauth":
+            session.device_id = self._get_reauth_entry().data.get(
+                CONF_DEVICE_ID, session.device_id)
+        return XiaomiCloud(async_create_clientsession(self.hass), session, self._country)
+
     # Step 1: choose the server region -------------------------------------
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
             self._country = user_input[CONF_COUNTRY]
-            return await self.async_step_browser_login()
+            return await self.async_step_login_method()
         return self.async_show_form(
             step_id="user",
             data_schema=vol.Schema({
@@ -104,20 +117,74 @@ class S10ConfigFlow(ConfigFlow, domain=DOMAIN):
             }),
         )
 
-    # Step 2: sign in with Google on Xiaomi's page, paste the session JSON --
+    # Step 2: choose how to sign in ------------------------------------------
+    async def async_step_login_method(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return self.async_show_menu(
+            step_id="login_method", menu_options=["qr_login", "browser_login"]
+        )
+
+    # Step 2a: QR code, approved in the Mi Home app (works for Google accounts)
+    async def async_step_qr_login(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        placeholders: dict[str, str] = {"detail": ""}
+
+        expired = self._qr is not None and (
+            time.monotonic() - self._qr_started > float(self._qr.get("timeout") or 300) - 10
+        )
+        if user_input is not None and self._qr is not None and self._qr_cloud is not None and not expired:
+            try:
+                signed_in = await self._qr_cloud.async_poll_qr_login(self._qr["lp"], wait=25)
+            except XiaomiAuthError as err:
+                _LOGGER.info("QR sign-in failed: %s", err)
+                errors["base"] = "qr_expired"
+                self._qr = None
+            except XiaomiCloudError as err:
+                errors["base"] = "cannot_connect"
+                placeholders["detail"] = str(err)
+            else:
+                if signed_in:
+                    return await self._async_after_login(self._qr_cloud, errors, placeholders,
+                                                         retry_step=self.async_step_qr_login)
+                errors["base"] = "qr_not_confirmed"
+        elif expired:
+            errors["base"] = "qr_expired"
+            self._qr = None
+
+        if self._qr is None:
+            self._qr_cloud = self._new_cloud()
+            try:
+                self._qr = await self._qr_cloud.async_start_qr_login()
+                image = await self._qr_cloud.async_fetch_bytes(self._qr["qr"])
+            except XiaomiCloudError as err:
+                _LOGGER.warning("Could not start QR sign-in: %s", err)
+                placeholders["detail"] = str(err)
+                return self.async_show_form(
+                    step_id="qr_login", errors={"base": "cannot_connect"},
+                    description_placeholders={**placeholders, "qr_image": "", "login_url": ""},
+                )
+            mime = "image/png" if image[:4] == b"\x89PNG" else "image/jpeg"
+            self._qr_image = f"data:{mime};base64,{base64.b64encode(image).decode()}"
+            self._qr_started = time.monotonic()
+
+        return self.async_show_form(
+            step_id="qr_login",
+            errors=errors,
+            description_placeholders={
+                **placeholders,
+                "qr_image": self._qr_image,
+                "login_url": self._qr.get("loginUrl", ""),
+            },
+        )
+
+    # Step 2b: sign in on Xiaomi's page in this browser, paste the session text
     async def async_step_browser_login(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
-        placeholders = {"login_url": BROWSER_LOGIN_URL, "session_url": BROWSER_SESSION_URL}
+        placeholders = {"login_url": BROWSER_LOGIN_URL, "session_url": BROWSER_SESSION_URL,
+                        "detail": ""}
         if user_input is not None:
-            http = async_create_clientsession(self.hass)
-            session = XiaomiSession()
-            if self.source == "reauth":
-                session.device_id = self._get_reauth_entry().data.get(
-                    CONF_DEVICE_ID, session.device_id)
-            cloud = XiaomiCloud(http, session, self._country)
+            cloud = self._new_cloud()
             try:
                 await cloud.async_login_from_browser_json(user_input[CONF_SESSION_JSON])
-                devices = await cloud.async_get_devices()
             except XiaomiAuthError as err:
                 _LOGGER.info("Xiaomi sign-in failed: %s", err)
                 errors["base"] = "invalid_session"
@@ -127,18 +194,11 @@ class S10ConfigFlow(ConfigFlow, domain=DOMAIN):
                 errors["base"] = "cannot_connect"
                 placeholders["detail"] = str(err)
             else:
-                self._cloud = cloud
-                if self.source == "reauth":
-                    entry = self._get_reauth_entry()
-                    return self.async_update_reload_and_abort(
-                        entry, data={**entry.data, **_session_data(session)})
-                self._devices = [
-                    d for d in devices if str(d.get("model", "")).startswith(MODEL_PREFIXES)
-                ] or devices
-                if not self._devices:
-                    return self.async_abort(reason="no_devices")
-                return await self.async_step_device()
-        placeholders.setdefault("detail", "")
+                return await self._async_after_login(cloud, errors, placeholders,
+                                                     retry_step=None)
+        return self._browser_form(errors, placeholders)
+
+    def _browser_form(self, errors, placeholders) -> ConfigFlowResult:
         return self.async_show_form(
             step_id="browser_login",
             data_schema=vol.Schema({
@@ -147,6 +207,34 @@ class S10ConfigFlow(ConfigFlow, domain=DOMAIN):
             errors=errors,
             description_placeholders=placeholders,
         )
+
+    async def _async_after_login(self, cloud: XiaomiCloud, errors, placeholders,
+                                 retry_step) -> ConfigFlowResult:
+        """Signed in: finish reauth, or list devices and continue."""
+        if self.source == "reauth":
+            entry = self._get_reauth_entry()
+            return self.async_update_reload_and_abort(
+                entry, data={**entry.data, **_session_data(cloud.session)})
+        try:
+            devices = await cloud.async_get_devices()
+        except XiaomiCloudError as err:
+            _LOGGER.warning("Signed in, but listing devices failed: %s", err)
+            errors["base"] = "device_list_failed"
+            placeholders["detail"] = str(err)
+            if retry_step is not None:
+                self._qr = None
+                return self.async_show_form(
+                    step_id="qr_login", errors=errors,
+                    description_placeholders={**placeholders, "qr_image": "", "login_url": ""},
+                )
+            return self._browser_form(errors, placeholders)
+        self._cloud = cloud
+        self._devices = [
+            d for d in devices if str(d.get("model", "")).startswith(MODEL_PREFIXES)
+        ] or devices
+        if not self._devices:
+            return self.async_abort(reason="no_devices")
+        return await self.async_step_device()
 
     # Step 3: pick the vacuum -------------------------------------------------
     async def async_step_device(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -191,7 +279,7 @@ class S10ConfigFlow(ConfigFlow, domain=DOMAIN):
     # Re-authentication ----------------------------------------------------
     async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
         self._country = entry_data.get(CONF_COUNTRY, DEFAULT_COUNTRY)
-        return await self.async_step_browser_login()
+        return await self.async_step_login_method()
 
 
 class S10OptionsFlow(OptionsFlow):

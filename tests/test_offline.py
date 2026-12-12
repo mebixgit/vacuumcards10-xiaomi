@@ -167,7 +167,7 @@ def test_browser_login_and_api_call():
     seen: dict = {}
 
     async def sts(request: web.Request):
-        seen["clientSign"] = request.query.get("clientSign")
+        seen.setdefault("sts_calls", []).append(dict(request.query))
         raise web.HTTPFound("/sts2")
 
     async def sts2(request: web.Request):
@@ -176,18 +176,26 @@ def test_browser_login_and_api_call():
         return resp
 
     async def api(request: web.Request):
-        form = await request.post()
+        form = request.query  # parameters travel in the query string
         s_nonce = xiaomi_cloud.signed_nonce(form["ssecurity"], form["_nonce"])
         payload = json.loads(xiaomi_cloud.decrypt_rc4(s_nonce, form["data"]))
         seen["payload"] = payload
         seen["cookie"] = request.headers.get("Cookie", "")
-        body = json.dumps({"code": 0, "result": {"list": [{"did": "1", "model": "dreame.vacuum.r2211o"}]}})
+        if request.path.endswith("/v2/homeroom/gethome"):
+            result = {"homelist": [{"id": "77", "uid": 42}]}
+        elif request.path.endswith("/v2/home/home_device_list"):
+            result = {"device_info": [{"did": "1", "model": "dreame.vacuum.r2211o"}]}
+        else:
+            result = {"list": []}
+        body = json.dumps({"code": 0, "result": result})
         return web.Response(text=xiaomi_cloud.encrypt_rc4(s_nonce, body))
 
     async def run():
         app = web.Application()
         app.router.add_get("/sts", sts)
         app.router.add_get("/sts2", sts2)
+        app.router.add_post("/app/v2/homeroom/gethome", api)
+        app.router.add_post("/app/v2/home/home_device_list", api)
         app.router.add_post("/app/home/device_list", api)
         runner = web.AppRunner(app)
         await runner.setup()
@@ -205,7 +213,8 @@ def test_browser_login_and_api_call():
             await cloud.async_login_from_browser_json(pasted)
             assert cloud.session.service_token == "TOKEN123"
             assert cloud.session.pass_token == "PT" and cloud.session.user_id == "42"
-            assert seen["clientSign"] == xiaomi_cloud.client_sign(12345, ssecurity)
+            # The location link is used exactly as Xiaomi returned it
+            assert seen["sts_calls"] == [{"d": "1"}], seen["sts_calls"]
             type(cloud).api_url = property(lambda self: f"{base}/app")  # point API at fake (url contains no 'com')
             xiaomi_cloud_enc = xiaomi_cloud.enc_signature
             xiaomi_cloud.enc_signature = lambda url, m, s, p: xiaomi_cloud_enc(url.replace(base, "https://de.api.io.mi.com"), m, s, p)
@@ -214,10 +223,77 @@ def test_browser_login_and_api_call():
             finally:
                 xiaomi_cloud.enc_signature = xiaomi_cloud_enc
             assert devices[0]["model"] == "dreame.vacuum.r2211o"
-            assert seen["payload"]["getVirtualModel"] is True
+            assert seen["payload"]["home_id"] == 77 and seen["payload"]["home_owner"] == 42
             assert "serviceToken=TOKEN123" in seen["cookie"]
         await runner.cleanup()
 
+    asyncio.run(run())
+
+
+def test_qr_login():
+    """Fake Xiaomi QR flow: loginUrl -> long poll (first times out) -> sts."""
+    from aiohttp import web
+
+    ssecurity = base64.b64encode(b"q" * 16).decode()
+    state = {"polls": 0}
+
+    async def run():
+        nonlocal base
+
+        async def login_url(request: web.Request):
+            assert request.query["sid"] == "xiaomiio"
+            assert request.query["callback"] == "https://sts.api.io.mi.com/sts"
+            body = {"qr": f"{base}/qr.png", "loginUrl": f"{base}/approve", "lp": f"{base}/lp",
+                    "timeout": 300, "code": 0}
+            return web.Response(text="&&&START&&&" + json.dumps(body))
+
+        async def lp(request: web.Request):
+            state["polls"] += 1
+            if state["polls"] == 1:
+                await asyncio.sleep(2)  # not scanned yet: client gives up after 1 s
+                return web.Response(text="{}")
+            body = {"code": 0, "ssecurity": ssecurity, "userId": 7, "cUserId": "c7",
+                    "passToken": "QRPT", "location": f"{base}/sts?q=1"}
+            return web.Response(text="&&&START&&&" + json.dumps(body))
+
+        async def sts(request: web.Request):
+            resp = web.Response(text="ok")
+            resp.set_cookie("serviceToken", "QRTOKEN")
+            return resp
+
+        async def qr(request: web.Request):
+            return web.Response(body=b"\x89PNG fake", content_type="image/png")
+
+        app = web.Application()
+        app.router.add_get("/longPolling/loginUrl", login_url)
+        app.router.add_get("/lp", lp)
+        app.router.add_get("/sts", sts)
+        app.router.add_get("/qr.png", qr)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        nonlocal_base = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
+        base = nonlocal_base
+        import aiohttp
+
+        orig = xiaomi_cloud.QR_LOGIN_URL
+        xiaomi_cloud.QR_LOGIN_URL = f"{nonlocal_base}/longPolling/loginUrl"
+        try:
+            async with aiohttp.ClientSession() as http:
+                cloud = xiaomi_cloud.XiaomiCloud(http, xiaomi_cloud.XiaomiSession(), "de")
+                info = await cloud.async_start_qr_login()
+                assert info["lp"].endswith("/lp")
+                assert (await cloud.async_fetch_bytes(info["qr"])).startswith(b"\x89PNG")
+                assert await cloud.async_poll_qr_login(info["lp"], wait=1) is False
+                assert await cloud.async_poll_qr_login(info["lp"], wait=5) is True
+                assert cloud.session.service_token == "QRTOKEN"
+                assert cloud.session.pass_token == "QRPT" and cloud.session.user_id == "7"
+        finally:
+            xiaomi_cloud.QR_LOGIN_URL = orig
+            await runner.cleanup()
+
+    base = None  # noqa: F841 - set inside run()
     asyncio.run(run())
 
 
