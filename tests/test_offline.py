@@ -25,6 +25,15 @@ from s10 import dreame_map, xiaomi_cloud  # noqa: E402
 OUT = Path(__file__).resolve().parent / "out"
 
 
+def _run(coro):
+    """Run a coroutine on a private loop (leaves any current loop alone)."""
+    loop = asyncio.new_event_loop()
+    try:
+        return loop.run_until_complete(coro)
+    finally:
+        loop.close()
+
+
 # ---------------------------------------------------------------------------
 # Synthetic map
 # ---------------------------------------------------------------------------
@@ -227,7 +236,7 @@ def test_browser_login_and_api_call():
             assert "serviceToken=TOKEN123" in seen["cookie"]
         await runner.cleanup()
 
-    asyncio.run(run())
+    _run(run())
 
 
 def test_qr_login():
@@ -294,7 +303,7 @@ def test_qr_login():
             await runner.cleanup()
 
     base = None  # noqa: F841 - set inside run()
-    asyncio.run(run())
+    _run(run())
 
 
 if __name__ == "__main__":

@@ -3,8 +3,8 @@
 Community (HACS) integration for the **Xiaomi Robot Vacuum S10+** (hardware B105, Mi Home model
 `dreame.vacuum.r2211o`). It includes a **management card with the live cleaning map**.
 
-- **Works with Google-linked Xiaomi accounts.** Approve the sign-in by scanning a QR code with the Mi
-  Home app, or sign in on Xiaomi's own page. Your Google password never reaches Home Assistant.
+- **Sign in with Google** on Xiaomi's own sign-in page. You can do it on this computer or by scanning a
+  QR code with your phone. Your Google password never reaches Home Assistant.
 - Vacuum entity: start, pause, stop, return to dock, locate, suction level.
 - The map is drawn as an `image` entity. It shows rooms in colour, walls, the robot path, the robot,
   the dock, no-go zones, no-mop zones and virtual walls.
@@ -25,20 +25,20 @@ To install by hand, copy `custom_components/xiaomi_s10_vacuum` into your `config
 ## Signing in with a Google account
 
 1. Pick the server region your Mi Home app uses. Europe is `de`.
-2. Choose **QR code in the Mi Home app** (recommended for Google accounts).
-3. On your phone, open the **Mi Home** app, where you're already signed in with Google. Use its
-   **Scan** function (**+** → **Scan**) on the QR code shown in Home Assistant, and confirm the sign-in.
-4. Press **Submit** in Home Assistant, then pick your vacuum.
+2. Choose **Sign in with Google on Xiaomi's page**.
+3. Xiaomi's sign-in page opens in a new window. If the browser blocks it, press **Open website**.
+   Choose **Sign in with Google** and finish signing in.
+4. The setup dialog continues by itself. Pick your vacuum.
 
-The QR code is valid for 5 minutes. If it expires, the dialog shows a new one.
+**On a phone instead:** choose **Scan a QR code with your phone**. Scan the code with the phone's camera
+or any QR scanner, sign in with Google on the page that opens, then press **Submit**. The Mi Home app's
+scanner is for adding devices, so don't use it for this.
 
-**Alternative: browser sign-in.** Choose **Xiaomi sign-in page in this browser**. Sign in with Google on
-Xiaomi's page, then open the session link the dialog shows in the same browser. Paste the text it shows
-(starting with `&&&START&&&`) within a minute. That text works only once.
+The sign-in link and the code are valid for 5 minutes. Your Google password never reaches Home
+Assistant. The integration stores the Xiaomi `passToken` and uses it to renew the session. If Xiaomi
+revokes it, Home Assistant shows a **Re-authenticate** prompt.
 
-Either way, your Google password never reaches Home Assistant. The integration stores the Xiaomi
-`passToken` and uses it to renew the session. If Xiaomi revokes it, Home Assistant shows a
-**Re-authenticate** prompt.
+There's also an advanced fallback: **paste a session text**.
 
 ## The card
 
@@ -93,6 +93,9 @@ Room ids and names are in the `rooms` attribute of the vacuum entity and of the 
 - This project is not affiliated with Xiaomi or Dreame.
 
 ## Development
+
+`tests/test_config_flow.py` runs the setup dialog inside a real Home Assistant, with the Xiaomi cloud
+mocked. It needs `pytest-homeassistant-custom-component`; run it with `pytest tests`.
 
 `tests/test_offline.py` tests the map decoder and the Xiaomi cloud signing and sign-in. It uses
 synthetic data and a fake local server. It needs `Pillow`, `cryptography` and `aiohttp`, but not Home

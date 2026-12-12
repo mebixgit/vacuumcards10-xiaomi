@@ -10,6 +10,7 @@ renewed later without signing in again.
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -166,6 +167,7 @@ class XiaomiCloud:
             + "".join(random.choice("ABCDE") for _ in range(13))
         )
         self._timeout = aiohttp.ClientTimeout(total=20)
+        self._last_poll_reply = ""
 
     # -- auth ---------------------------------------------------------------
     async def async_login_from_browser_json(self, text: str) -> None:
@@ -321,16 +323,30 @@ class XiaomiCloud:
         if status != 200:
             _LOGGER.debug("QR long poll returned HTTP %s", status)
             return False
-        data = parse_session_json(text)
+        try:
+            data = parse_session_json(text)
+        except XiaomiAuthError:
+            return False
         if not data.get("ssecurity"):
-            code = data.get("code")
-            if code not in (None, 0, "0"):
-                raise XiaomiAuthError(
-                    f"QR code sign-in failed or expired (code={code}, desc={data.get('desc')!r})"
-                )
+            # Not signed in yet (or a keep-alive answer): keep waiting.
+            self._last_poll_reply = f"code={data.get('code')}, desc={data.get('desc')!r}"
+            _LOGGER.debug("Sign-in not confirmed yet (%s)", self._last_poll_reply)
             return False
         await self._async_finish_login(data)
         return True
+
+    async def async_wait_qr_login(self, lp_url: str, timeout: float = 300) -> None:
+        """Keep long-polling until the sign-in is confirmed or the link expires."""
+        deadline = time.monotonic() + timeout
+        self._last_poll_reply = ""
+        while (remaining := deadline - time.monotonic()) > 1:
+            if await self.async_poll_qr_login(lp_url, wait=min(30.0, remaining)):
+                return
+            await asyncio.sleep(1)
+        raise XiaomiAuthError(
+            "The sign-in link expired before the sign-in was finished"
+            + (f" (last reply: {self._last_poll_reply})" if self._last_poll_reply else "")
+        )
 
     # -- API ----------------------------------------------------------------
     @property

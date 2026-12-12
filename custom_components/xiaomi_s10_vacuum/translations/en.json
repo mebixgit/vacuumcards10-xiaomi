@@ -23,29 +23,39 @@
         }
       },
       "login_method": {
-        "title": "How do you want to sign in?",
-        "description": "If your Xiaomi account uses **Sign in with Google**, choose the QR code: you approve it in the Mi Home app on your phone, where you are already signed in.",
+        "title": "Sign in to your Xiaomi account",
+        "description": "Your Google password never reaches Home Assistant: you sign in on Xiaomi's own page.",
         "menu_options": {
-          "qr_login": "QR code in the Mi Home app (recommended)",
-          "browser_login": "Xiaomi sign-in page in this browser (paste a session text)"
+          "google_login": "Sign in with Google on Xiaomi's page (recommended)",
+          "qr_login": "Scan a QR code with your phone",
+          "browser_login": "Advanced: paste a session text"
         }
       },
       "qr_login": {
-        "title": "Scan with the Mi Home app",
-        "description": "1. Open the **Mi Home** app on your phone (signed in with your Google account).\n2. Tap **+** (top right) → **Scan**, scan this code, and confirm the sign-in in the app.\n3. Then press **Submit** below.\n\n![QR code]({qr_image})\n\nOn your phone already? Open [this sign-in link]({login_url}) instead.\n\n{detail}"
+        "title": "Scan with your phone",
+        "description": "1. Scan this code with your phone's **camera** (or any QR code scanner). On a Xiaomi phone you can also use **Settings → Xiaomi Account → scan**.\n2. Xiaomi's sign-in page opens on the phone: choose **Sign in with Google** and finish signing in.\n3. Press **Submit** here.\n\nThe code is valid for 5 minutes. You can also open [the sign-in link]({login_url}) on any device.",
+        "data": {
+          "qr_code": "Sign-in QR code"
+        }
+      },
+      "google_login": {
+        "title": "Sign in with Google",
+        "description": "Xiaomi's sign-in page opens in a new window. Choose **Sign in with Google** and finish signing in. This dialog continues by itself as soon as you're signed in (the link is valid for 5 minutes).\n\nIf no window opened, press the button below."
       }
     },
     "error": {
       "invalid_session": "Xiaomi did not accept the sign-in: {detail}",
       "cannot_connect": "Could not reach the Xiaomi cloud: {detail}",
-      "device_list_failed": "Signed in, but the device list could not be loaded: {detail}",
-      "qr_not_confirmed": "The sign-in has not been confirmed in the Mi Home app yet. Scan the code, confirm it in the app, then press Submit again.",
-      "qr_expired": "The QR code expired. Scan the new code below."
+      "qr_not_confirmed": "The sign-in hasn't finished yet. Finish signing in on the phone, then press Submit again.",
+      "qr_expired": "The code expired before the sign-in finished. Scan the new code below."
     },
     "abort": {
       "no_devices": "No vacuum was found in this Xiaomi account for the selected region. Try another region.",
       "already_configured": "This vacuum is already set up.",
-      "reauth_successful": "Signed in again."
+      "reauth_successful": "Signed in again.",
+      "login_failed": "The Xiaomi sign-in did not complete: {detail} Start the setup again.",
+      "cannot_connect": "Could not reach the Xiaomi cloud: {detail}",
+      "device_list_failed": "Signed in, but the device list could not be loaded: {detail}"
     }
   },
   "options": {
