@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Card preview (mock Home Assistant)</title>
+<style>
+  body { font-family: Roboto, sans-serif; background: #f0f2f5; margin: 0; padding: 24px;
+         --primary-color: #03a9f4; --card-background-color: #fff; --primary-text-color: #212121;
+         --secondary-text-color: #727272; --secondary-background-color: #eef1f4; --divider-color: #e0e0e0; }
+  ha-card { display: block; background: var(--card-background-color); border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  #wrap { max-width: 520px; margin: auto; }
+  #log { max-width: 520px; margin: 12px auto; font: 12px monospace; white-space: pre-wrap; color: #555; }
+</style>
+<script src="../custom_components/xiaomi_s10_vacuum/frontend/xiaomi-vacuum-map-card.js"></script>
+</head>
+<body>
+<div id="wrap"></div>
+<div id="log"></div>
+<script type="module">
+  const attrs = await (await fetch("out/map_segmented.json")).json();
+  const log = (m) => (document.getElementById("log").textContent += m + "\n");
+  const dev = "dev1";
+  const ents = {
+    "vacuum.s10": { entity_id: "vacuum.s10", device_id: dev, platform: "xiaomi_s10_vacuum" },
+    "image.s10_map": { entity_id: "image.s10_map", device_id: dev, platform: "xiaomi_s10_vacuum", translation_key: "map" },
+    "select.s10_water_volume": { entity_id: "select.s10_water_volume", device_id: dev, translation_key: "water_volume" },
+    "select.s10_cleaning_mode": { entity_id: "select.s10_cleaning_mode", device_id: dev, translation_key: "cleaning_mode" },
+    "sensor.s10_main_brush_left": { entity_id: "sensor.s10_main_brush_left", device_id: dev, translation_key: "main_brush_left" },
+    "sensor.s10_side_brush_left": { entity_id: "sensor.s10_side_brush_left", device_id: dev, translation_key: "side_brush_left" },
+    "sensor.s10_filter_left": { entity_id: "sensor.s10_filter_left", device_id: dev, translation_key: "filter_left" },
+    "sensor.s10_cleaned_area": { entity_id: "sensor.s10_cleaned_area", device_id: dev, translation_key: "cleaned_area" },
+    "sensor.s10_cleaning_time": { entity_id: "sensor.s10_cleaning_time", device_id: dev, translation_key: "cleaning_time" },
+  };
+  const st = (id, state, a = {}) => ({ entity_id: id, state, last_updated: "1", attributes: a });
+  const hass = {
+    entities: ents,
+    hassUrl: (p) => p,
+    states: {
+      "vacuum.s10": st("vacuum.s10", "docked", { friendly_name: "Xiaomi S10+", battery_level: 100,
+        fan_speed: "standard", fan_speed_list: ["quiet", "standard", "strong", "turbo"] }),
+      "image.s10_map": st("image.s10_map", "2026-12-12T10:00:00", { ...attrs, entity_picture: "out/map_segmented.png?token=x" }),
+      "select.s10_water_volume": st("select.s10_water_volume", "medium", { options: ["low", "medium", "high"] }),
+      "select.s10_cleaning_mode": st("select.s10_cleaning_mode", "sweeping", { options: ["sweeping", "mopping", "sweeping_and_mopping", "mopping_after_sweeping"] }),
+      "sensor.s10_main_brush_left": st("sensor.s10_main_brush_left", "82", { friendly_name: "Xiaomi S10+ Main brush left" }),
+      "sensor.s10_side_brush_left": st("sensor.s10_side_brush_left", "64", { friendly_name: "Xiaomi S10+ Side brush left" }),
+      "sensor.s10_filter_left": st("sensor.s10_filter_left", "9", { friendly_name: "Xiaomi S10+ Filter left" }),
+      "sensor.s10_cleaned_area": st("sensor.s10_cleaned_area", "23"),
+      "sensor.s10_cleaning_time": st("sensor.s10_cleaning_time", "31"),
+    },
+    callService: async (d, s, data) => { log(`callService ${d}.${s} ${JSON.stringify(data)}`); window.lastCall = { d, s, data }; },
+  };
+  const dark = new URLSearchParams(location.search).has("dark");
+  hass.themes = { darkMode: dark };
+  if (dark) document.body.style.background = "#000";
+  const card = document.createElement("xiaomi-vacuum-map-card");
+  card.setConfig({ entity: "vacuum.s10" });
+  card.hass = hass;
+  document.getElementById("wrap").appendChild(card);
+  window.card = card; window.hass = hass;
+</script>
+</body>
+</html>
