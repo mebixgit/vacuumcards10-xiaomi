@@ -3,10 +3,10 @@
   "name": "Xiaomi Robot Vacuum S10+",
   "codeowners": ["@mebixgit"],
   "config_flow": true,
-  "dependencies": ["http", "frontend"],
+  "dependencies": ["http", "frontend", "panel_custom"],
   "documentation": "https://github.com/mebixgit/vacuumcards10-xiaomi",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/mebixgit/vacuumcards10-xiaomi/issues",
   "requirements": ["Pillow>=10.0.0"],
-  "version": "0.3.0"
+  "version": "0.4.0"
 }

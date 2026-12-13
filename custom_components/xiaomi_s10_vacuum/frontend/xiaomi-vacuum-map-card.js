@@ -7,9 +7,12 @@
  *   map_entity: image.xiaomi_robot_vacuum_s10_map  # optional, found automatically
  *   title: Vacuum                                  # optional
  *   appearance: auto                               # auto | light | dark
+ *
+ * The integration also adds a "Vacuum" page to the sidebar (xiaomi-vacuum-panel)
+ * that shows this card for every S10+ without editing a dashboard.
  */
 const DOMAIN = "xiaomi_s10_vacuum";
-const VERSION = "0.2.0";
+const VERSION = "0.4.0";
 
 const STATE_LABELS = {
   cleaning: "Cleaning", docked: "Docked", idle: "Idle", paused: "Paused",
@@ -511,6 +514,111 @@ class XiaomiVacuumMapCard extends HTMLElement {
       @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
     </style>`;
   }
+}
+
+// Full-page sidebar panel: one card per robot of this integration.
+class XiaomiVacuumPanel extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._cards = new Map();
+    this._key = null;
+  }
+
+  set narrow(v) { this._narrow = v; if (this._hass) this._update(); }
+  set panel(v) { this._panel = v; }
+  set route(v) { this._route = v; }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._update();
+  }
+
+  _vacuums() {
+    const hass = this._hass;
+    return Object.values(hass.entities || {})
+      .filter((e) => e.platform === DOMAIN && e.entity_id.startsWith("vacuum.") && !e.hidden)
+      .map((e) => e.entity_id)
+      .sort();
+  }
+
+  _update() {
+    const hass = this._hass;
+    const dark = Boolean(hass.themes && hass.themes.darkMode);
+    const vacs = this._vacuums();
+    const key = `${vacs.join(",")}|${dark}|${Boolean(this._narrow)}`;
+    if (key !== this._key) {
+      this._key = key;
+      this._build(vacs, dark);
+    }
+    if (this._menu) { this._menu.hass = hass; this._menu.narrow = this._narrow; }
+    for (const card of this._cards.values()) card.hass = hass;
+  }
+
+  _build(vacs, dark) {
+    const root = this.shadowRoot;
+    root.innerHTML = `<style>
+      :host { display: block; min-height: 100vh;
+        background: ${dark ? "#000000" : "#F2F2F7"};
+        color: ${dark ? "#FFFFFF" : "#000000"};
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+      header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 4px;
+        height: 56px; padding: 0 12px; padding-top: env(safe-area-inset-top);
+        background: ${dark ? "rgba(0,0,0,.72)" : "rgba(242,242,247,.8)"};
+        -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
+        border-bottom: .5px solid ${dark ? "rgba(84,84,88,.6)" : "rgba(60,60,67,.29)"}; }
+      h1 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -.4px; }
+      .menu { width: 40px; height: 40px; display: grid; place-items: center; border: 0; background: none;
+        color: inherit; border-radius: 10px; cursor: pointer; }
+      .menu svg { width: 22px; height: 22px; fill: currentColor; }
+      main { max-width: 640px; margin: 0 auto; padding: 16px 12px 40px; display: grid; gap: 16px; }
+      .note { background: ${dark ? "#1C1C1E" : "#FFFFFF"}; border-radius: 16px; padding: 20px; line-height: 1.4;
+        font-size: 15px; color: ${dark ? "rgba(235,235,245,.6)" : "rgba(60,60,67,.6)"}; }
+      .note b { color: ${dark ? "#FFFFFF" : "#000000"}; font-size: 17px; display: block; margin-bottom: 6px; }
+    </style>
+    <header><span class="slot"></span><h1>Vacuum</h1></header>
+    <main></main>`;
+
+    const slot = root.querySelector(".slot");
+    this._menu = null;
+    if (this._narrow) {
+      if (customElements.get("ha-menu-button")) {
+        this._menu = document.createElement("ha-menu-button");
+        slot.appendChild(this._menu);
+      } else {
+        const b = document.createElement("button");
+        b.className = "menu";
+        b.setAttribute("aria-label", "Menu");
+        b.innerHTML = '<svg viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>';
+        b.addEventListener("click", () => this.dispatchEvent(
+          new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true })));
+        slot.appendChild(b);
+      }
+    }
+
+    const main = root.querySelector("main");
+    const old = this._cards;
+    this._cards = new Map();
+    if (!vacs.length) {
+      main.innerHTML = `<div class="note"><b>No robot yet</b>
+        The Xiaomi S10+ integration hasn't created a vacuum entity. Open
+        Settings → Devices &amp; services → Xiaomi Robot Vacuum S10+ and check that it is set up.</div>`;
+      return;
+    }
+    for (const id of vacs) {
+      let card = old.get(id);
+      if (!card) {
+        card = document.createElement("xiaomi-vacuum-map-card");
+        card.setConfig({ entity: id });
+      }
+      this._cards.set(id, card);
+      main.appendChild(card);
+    }
+  }
+}
+
+if (!customElements.get("xiaomi-vacuum-panel")) {
+  customElements.define("xiaomi-vacuum-panel", XiaomiVacuumPanel);
 }
 
 if (!customElements.get("xiaomi-vacuum-map-card")) {

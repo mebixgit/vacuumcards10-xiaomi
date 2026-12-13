@@ -52,10 +52,24 @@
   const dark = new URLSearchParams(location.search).has("dark");
   hass.themes = { darkMode: dark };
   if (dark) document.body.style.background = "#000";
-  const card = document.createElement("xiaomi-vacuum-map-card");
-  card.setConfig({ entity: "vacuum.s10" });
-  card.hass = hass;
-  document.getElementById("wrap").appendChild(card);
+  const q = new URLSearchParams(location.search);
+  let card;
+  if (q.has("panel")) {
+    // As Home Assistant loads the sidebar page: hass, narrow, panel properties
+    document.body.style.margin = "0"; document.body.style.padding = "0";
+    if (q.has("empty")) hass.entities = {};
+    card = document.createElement("xiaomi-vacuum-panel");
+    card.narrow = innerWidth < 870;
+    card.panel = { config: {} };
+    card.hass = hass;
+    document.body.prepend(card);
+    addEventListener("hass-toggle-menu", () => log("hass-toggle-menu"));
+  } else {
+    card = document.createElement("xiaomi-vacuum-map-card");
+    card.setConfig({ entity: "vacuum.s10" });
+    card.hass = hass;
+    document.getElementById("wrap").appendChild(card);
+  }
   window.card = card; window.hass = hass;
 </script>
 </body>

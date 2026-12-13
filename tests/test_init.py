@@ -35,7 +35,7 @@ def auto_enable_custom_integrations(enable_custom_integrations):
 
 @pytest.fixture
 def entry(hass: HomeAssistant) -> MockConfigEntry:
-    hass.config.components.update({"http", "frontend"})
+    hass.config.components.update({"http", "frontend", "panel_custom"})
     hass.http = MagicMock()  # the image platform registers a view
     entry = MockConfigEntry(
         domain=const.DOMAIN,
@@ -96,8 +96,15 @@ async def test_setup_creates_entities_and_map(hass: HomeAssistant, entry: MockCo
         )
         XiaomiCloud.async_set_prop.assert_awaited_with("222", const.PROP_SUCTION, 3)
 
+        # The "Vacuum" sidebar page shows the card without editing a dashboard
+        panel = hass.data["frontend_panels"][const.PANEL_URL_PATH]
+        assert panel.sidebar_title == "Vacuum"
+        assert panel.config["_panel_custom"]["name"] == const.PANEL_ELEMENT
+        assert panel.config["_panel_custom"]["module_url"].startswith(const.CARD_URL)
+
         assert await hass.config_entries.async_unload(entry.entry_id)
         await hass.async_block_till_done()
+        assert const.PANEL_URL_PATH not in hass.data["frontend_panels"]
 
 
 def test_card_file_is_bundled() -> None:

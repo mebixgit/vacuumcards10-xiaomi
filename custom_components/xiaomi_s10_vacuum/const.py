@@ -52,6 +52,11 @@ MAP_INTERVAL_IDLE = 300
 # Frontend
 CARD_FILENAME = "xiaomi-vacuum-map-card.js"
 CARD_URL = f"/{DOMAIN}/{CARD_FILENAME}"
+# Sidebar page that shows the map card without editing a dashboard
+PANEL_URL_PATH = "vacuum-map"
+PANEL_ELEMENT = "xiaomi-vacuum-panel"
+PANEL_TITLE = "Vacuum"
+PANEL_ICON = "mdi:robot-vacuum"
 
 # ---------------------------------------------------------------------------
 # MIoT layout of Dreame-built vacuums (siid, piid) / (siid, aiid)

@@ -37,7 +37,7 @@ def auto_enable_custom_integrations(enable_custom_integrations):
 @pytest.fixture(autouse=True)
 def no_setup(hass: HomeAssistant):
     """Don't set up the integration itself (frontend/http) in these tests."""
-    hass.config.components.update({"http", "frontend"})
+    hass.config.components.update({"http", "frontend", "panel_custom"})
     with patch(f"custom_components.{DOMAIN}.async_setup", return_value=True), patch(
         f"custom_components.{DOMAIN}.async_setup_entry", return_value=True
     ):

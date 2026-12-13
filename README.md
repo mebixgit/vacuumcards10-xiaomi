@@ -1,7 +1,7 @@
 # Xiaomi Robot Vacuum S10+ for Home Assistant
 
 Community (HACS) integration for the **Xiaomi Robot Vacuum S10+** (hardware B105, Mi Home model
-`dreame.vacuum.r2211o`). It includes a **management card with the live cleaning map**.
+`dreame.vacuum.r2211o`). It includes a **management card with the live cleaning map**, shown on its own **Vacuum** page in the sidebar.
 
 - **Sign in with Google** on Xiaomi's own sign-in page. You can do it on this computer or by scanning a
   QR code with your phone. Your Google password never reaches Home Assistant.
@@ -41,6 +41,13 @@ revokes it, Home Assistant shows a **Re-authenticate** prompt.
 There's also an advanced fallback: **paste a session text**.
 
 ## The card
+
+**Quickest way:** once the robot is set up, a **Vacuum** page appears in the Home Assistant sidebar
+(robot icon). It shows the map card for every S10+, with nothing to configure. If you don't see it,
+refresh the browser or the Companion app once.
+
+To put the card on one of your own dashboards instead: edit the dashboard, choose **Add card**, search for
+**Xiaomi S10+ vacuum map**, or paste this into a **Manual** card:
 
 ```yaml
 type: custom:xiaomi-vacuum-map-card
@@ -105,6 +112,6 @@ Assistant.
 python tests/test_offline.py
 ```
 
-`tests/card_preview.html` renders the card against a mock Home Assistant. Serve the repository root,
+`tests/card_preview.html` renders the card against a mock Home Assistant (add `?panel=1` for the Vacuum page). Serve the repository root,
 for example with `python -m http.server`, then open `/tests/card_preview.html`. Run the tests first,
 because they generate the sample map the preview uses.
